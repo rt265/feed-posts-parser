@@ -31,7 +31,7 @@ inputs:
     default: '审核中, 审核失败, 失联'
 
 runs:
-  using: 'node20'
+  using: 'node24'
   main: 'dist/index.js'
 
 

@@ -9,7 +9,9 @@ dayjs.extend(utc);
 
 export function formatDate(dateString, format, tz = '+8') {
   const offset = parseInt(tz, 10);
-  return dayjs.utc(dateString).utcOffset(offset).format(format);
+  const date = dayjs.utc(dateString);
+  if (!date.isValid()) return '';
+  return date.utcOffset(Number.isFinite(offset) ? offset : 0).format(format);
 }
 
 export function logger(level, message, ...args) {
@@ -72,8 +74,8 @@ export class IssueManager {
   async getIssues(exclude_labels, include_labels) {
     const { owner, repo } = github.context.repo;
     try {
-      // 使用 paginate 方法一次性获取所有 issues
-      const issues = await this.octokit.paginate(this.octokit.issues.listForRepo, {
+      // 使用 paginate 方法一次性获取所有 issues（listForRepo 也会返回 PR，需要过滤）
+      const allItems = await this.octokit.paginate(this.octokit.issues.listForRepo, {
         owner,
         repo,
         state: 'open',
@@ -81,6 +83,7 @@ export class IssueManager {
         sort: 'created',
         direction: 'desc'
       });
+      const issues = allItems.filter(issue => !issue.pull_request);
       logger('info', `一共有${issues.length}个打开的issues: ${issues.map(item => item.number).join(',')}`);
 
       let filteredIssues = issues;
