@@ -9,6 +9,10 @@ const POSTS_COUNT = core.getInput('posts_count') || 2;
 const DATE_FORMAT = core.getInput('date_format') || 'YYYY-MM-DD HH:mm:ss';
 const CONCURRENCY_LIMIT = 10;
 const TIMEZONE = core.getInput('timezone') || '+8';
+const EXCLUDE_LABELS = (core.getInput('exclude_issue_with_labels') || '审核中, 审核失败, 失联')
+  .split(',').map(s => s.trim()).filter(Boolean);
+const INCLUDE_LABELS = (core.getInput('include_issue_with_labels') || '')
+  .split(',').map(s => s.trim()).filter(Boolean);
 
 async function parseFeed(feedUrl) {
   try {
@@ -34,6 +38,10 @@ async function parseFeed(feedUrl) {
       }
     }
     logger('info', `Feed URL: ${items.length} isRss: ${isRss}`);
+
+    if (items.length === 0) {
+      throw new Error('No feed entries found (unsupported feed format, empty feed, or non-XML response)');
+    }
 
     items.slice(0, POSTS_COUNT).each((i, el) => {
       const $item = $(el);
@@ -64,10 +72,15 @@ async function parseFeed(feedUrl) {
       }
     });
 
+    if (posts.length === 0) {
+      throw new Error('No valid posts extracted from feed');
+    }
+
     return posts;
   } catch (error) {
+    // 抛出异常，让 withRetry 能够重试；彻底失败时由调用方保留旧 posts
     handleError(error, `Error parsing feed from ${feedUrl}`);
-    return [];
+    throw error;
   }
 }
 
@@ -95,8 +108,13 @@ async function processIssue(issue) {
     const feedUrl = jsonData.feed;
     if (feedUrl) {
       logger('info', `Getting feed data from ${feedUrl}`);
-      const posts = await withRetry(() => parseFeed(feedUrl), RETRY_TIMES);
-      jsonData.posts = posts;
+      try {
+        jsonData.posts = await withRetry(() => parseFeed(feedUrl), RETRY_TIMES);
+      } catch (error) {
+        // 重试耗尽仍失败：跳过本次 issue 更新，保留 issue 中已有的 posts，避免清空历史数据
+        logger('error', `Failed to update posts for issue #${issue.number} after ${RETRY_TIMES} attempts, keeping existing posts`);
+        return null;
+      }
     }
 
     logger('info', `Converted JSON content in issue #${issue.number}`, jsonData);
@@ -116,7 +134,7 @@ async function run() {
 
   try {
     logger('info', `>> 开始`);
-    const allIssues = await issueManager.getIssues();
+    const allIssues = await issueManager.getIssues(EXCLUDE_LABELS, INCLUDE_LABELS);
 
     const pool = new ConcurrencyPool(CONCURRENCY_LIMIT);
 

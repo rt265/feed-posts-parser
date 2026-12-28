@@ -17,10 +17,18 @@ inputs:
     description: '日期格式'
     required: false
     default: 'YYYY-MM-DD HH:mm'
-  timezone: 
+  timezone:
     description: '时区，例如东八区为+8'
     required: false
     default: '+8'
+  include_issue_with_labels:
+    description: '只处理包含这些标签的issue（逗号分隔，留空表示不限制）'
+    required: false
+    default: ''
+  exclude_issue_with_labels:
+    description: '排除标签，有这些标签的issue会跳过不进行处理（逗号分隔）'
+    required: false
+    default: '审核中, 审核失败, 失联'
 
 runs:
   using: 'node20'
